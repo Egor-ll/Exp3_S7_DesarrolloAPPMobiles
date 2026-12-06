@@ -1,12 +1,14 @@
 package cl.duoc.veterinaria.data
 
+import cl.duoc.veterinaria.domain.*
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import cl.duoc.veterinaria.utils.normalizarEspacios
 
 /** Repositorio de demostración en memoria para la actividad. */
-class VeterinariaRepository {
+class InMemoryVeterinariaRepository : VeterinariaRepository {
     private val clientes = mutableListOf(
         Cliente(1, "Camila Rojas", "+56 9 1111 2222"),
         Cliente(2, "Diego Muñoz", "+56 9 3333 4444")
@@ -32,12 +34,12 @@ class VeterinariaRepository {
         Consulta(3, 3, "Revisión general", 25000)
     )
 
-    suspend fun obtenerDatos(): DatosVeterinaria = withContext(Dispatchers.IO) {
+    override suspend fun obtenerDatos(): DatosVeterinaria = withContext(Dispatchers.IO) {
         // Entrega copias de las listas para que la interfaz no acceda a las listas mutables.
         DatosVeterinaria(clientes.toList(), productos.toList(), pedidos.toList(), mascotas.toList(), consultas.toList())
     }
 
-    suspend fun generarInforme(): List<InformeConsulta> = withContext(Dispatchers.IO) {
+    override suspend fun generarInforme(): List<InformeConsulta> = withContext(Dispatchers.IO) {
         // La pausa hace visible el progreso en este repositorio de demostración en memoria.
         delay(700)
         consultas.map { consulta ->
@@ -54,11 +56,11 @@ class VeterinariaRepository {
         }
     }
 
-    suspend fun registrarCliente(nombre: String) = withContext(Dispatchers.IO) {
+    override suspend fun registrarCliente(nombre: String) = withContext(Dispatchers.IO) {
         clientes += Cliente((clientes.maxOfOrNull { it.id } ?: 0) + 1, nombre.normalizarEspacios())
     }
 
-    suspend fun registrarPedido(descripcion: String) = withContext(Dispatchers.IO) {
+    override suspend fun registrarPedido(descripcion: String) = withContext(Dispatchers.IO) {
         // En este ejemplo, el pedido queda asociado al último dueño y al primer producto.
         val cliente = clientes.lastOrNull() ?: error("Registra un dueño antes de crear un pedido.")
         val producto = productos.first()
@@ -73,13 +75,13 @@ class VeterinariaRepository {
         )
     }
 
-    suspend fun registrarMascota(nombre: String, especie: String) = withContext(Dispatchers.IO) {
+    override suspend fun registrarMascota(nombre: String, especie: String) = withContext(Dispatchers.IO) {
         // La mascota nueva se relaciona con el dueño registrado más recientemente.
         val cliente = clientes.lastOrNull() ?: error("Registra un dueño antes de agregar una mascota.")
         mascotas += Mascota((mascotas.maxOfOrNull { it.id } ?: 0) + 1, nombre.normalizarEspacios(), especie.normalizarEspacios(), cliente.id)
     }
 
-    suspend fun registrarConsulta(motivo: String) = withContext(Dispatchers.IO) {
+    override suspend fun registrarConsulta(motivo: String) = withContext(Dispatchers.IO) {
         // La consulta se asocia a la última mascota para mantener el vínculo del informe.
         val mascota = mascotas.lastOrNull() ?: error("Agrega una mascota antes de registrar una consulta.")
         val costo = productos.first().calcularCosto(1)

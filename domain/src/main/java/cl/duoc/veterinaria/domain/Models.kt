@@ -1,4 +1,4 @@
-package cl.duoc.veterinaria.data
+package cl.duoc.veterinaria.domain
 
 import cl.duoc.veterinaria.utils.exigirValido
 import cl.duoc.veterinaria.utils.validarCantidad

@@ -59,15 +59,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import cl.duoc.veterinaria.data.Cliente
-import cl.duoc.veterinaria.data.Consulta
-import cl.duoc.veterinaria.data.InformeConsulta
-import cl.duoc.veterinaria.data.Mascota
-import cl.duoc.veterinaria.data.Pedido
-import cl.duoc.veterinaria.data.Producto
+import cl.duoc.veterinaria.domain.Cliente
+import cl.duoc.veterinaria.domain.Consulta
+import cl.duoc.veterinaria.domain.InformeConsulta
+import cl.duoc.veterinaria.domain.Mascota
+import cl.duoc.veterinaria.domain.Pedido
+import cl.duoc.veterinaria.domain.Producto
 import cl.duoc.veterinaria.utils.toPesoChileno
-import cl.duoc.veterinaria.utils.validarDescripcion
-import cl.duoc.veterinaria.utils.validarNombre
 
 private val VetPrimary = Color(0xFF176B61)
 private val VetPrimaryDark = Color(0xFF104F49)
@@ -95,8 +93,10 @@ private enum class RegistroTipo(val titulo: String, val icono: String, val detal
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun ResumenScreen(viewModel: VeterinariaViewModel) {
-    val state by viewModel.resumen.observeAsState(ResumenState())
+fun ResumenScreen(mainViewModel: MainViewModel, registroViewModel: RegistroViewModel, consultaViewModel: ConsultaViewModel) {
+    val state by mainViewModel.resumen.observeAsState(ResumenState())
+    val registroState by registroViewModel.registro.observeAsState(RegistroState())
+    val consultaState by consultaViewModel.consulta.observeAsState(ConsultaState())
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     var vista by rememberSaveable { mutableStateOf(VetTab.INICIO) }
@@ -110,10 +110,16 @@ fun ResumenScreen(viewModel: VeterinariaViewModel) {
         delay(160)
         contenidoVisible = true
     }
-    LaunchedEffect(state.mensajeExito) {
-        state.mensajeExito?.let { mensaje ->
+    LaunchedEffect(registroState.mensajeExito) {
+        registroState.mensajeExito?.let { mensaje ->
             snackbarHostState.showSnackbar(mensaje)
-            viewModel.limpiarMensajeExito()
+            registroViewModel.limpiarMensajeExito()
+        }
+    }
+    LaunchedEffect(registroState.registroGuardado) {
+        if (registroState.registroGuardado) {
+            mainViewModel.actualizar()
+            registroViewModel.consumirRegistroGuardado()
         }
     }
 
@@ -208,10 +214,12 @@ fun ResumenScreen(viewModel: VeterinariaViewModel) {
                 ) {
                     // El ViewModel controla este aviso mientras consulta o actualiza los datos.
                     if (state.cargando) item { LoadingCard(state.mensajeProgreso) }
-                    if (state.mensajeError != null) {
+                    if (registroState.cargando) item { LoadingCard(registroState.mensajeProgreso) }
+                    if (state.mensajeError != null || registroState.mensajeError != null || consultaState.mensajeError != null) {
+                        val mensajeError = registroState.mensajeError ?: consultaState.mensajeError ?: state.mensajeError.orEmpty()
                         item {
                             Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEBEE)), shape = RoundedCornerShape(16.dp)) {
-                                Text(state.mensajeError.orEmpty(), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+                                Text(mensajeError, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }
@@ -244,21 +252,21 @@ fun ResumenScreen(viewModel: VeterinariaViewModel) {
                         item { SectionHeading(vista.titulo, vista.subtitulo, state.consultas.size) }
                         item {
                             Button(
-                                onClick = viewModel::generarInforme,
-                                enabled = !state.informeCargando && !state.cargando,
+                                onClick = consultaViewModel::generarInforme,
+                                enabled = !consultaState.cargando && !state.cargando,
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(16.dp),
                                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
                             ) {
-                                Text(if (state.informeGenerado) "Actualizar informe" else "Generar informe", fontWeight = FontWeight.SemiBold)
+                                Text(if (consultaState.generado) "Actualizar informe" else "Generar informe", fontWeight = FontWeight.SemiBold)
                             }
                         }
                         // La pausa representa el tiempo de preparación y deja visible la pestaña de carga.
-                        if (state.informeCargando) {
+                        if (consultaState.cargando) {
                             item { InformeLoadingCard("Generando informe...") }
-                        } else if (state.informeGenerado) {
-                            if (state.informe.isEmpty()) item { EmptyState("No hay consultas para incluir en el informe.") }
-                            items(state.informe, key = { "informe-${it.id}" }) { fila -> InformeCard(fila) }
+                        } else if (consultaState.generado) {
+                            if (consultaState.filas.isEmpty()) item { EmptyState("No hay consultas para incluir en el informe.") }
+                            items(consultaState.filas, key = { "informe-${it.id}" }) { fila -> InformeCard(fila) }
                         } else {
                             item { EmptyState("Genera el informe para ver cada consulta con su mascota y dueño.") }
                         }
@@ -296,8 +304,8 @@ fun ResumenScreen(viewModel: VeterinariaViewModel) {
                                 val duenio = state.clientes.firstOrNull { it.id == pedido.clienteId }?.nombre ?: "Dueño no encontrado"
                                 RecordCard("📦", pedido.descripcion, "${pedido.cantidad} unidad(es) · $duenio", pedido.total.toPesoChileno())
                             }
-                            item { SectionHeading("Productos y servicios", "Catálogo disponible", state.productos.size) }
-                            items(state.productos, key = { "producto-${it.id}" }) { producto ->
+                            item { SectionHeading("Productos y servicios", "Catálogo disponible", consultaState.productos.size) }
+                            items(consultaState.productos, key = { "producto-${it.id}" }) { producto ->
                                 RecordCard("✦", producto.nombre, "Servicio veterinario", producto.precio.toPesoChileno())
                             }
                         }
@@ -319,13 +327,14 @@ fun ResumenScreen(viewModel: VeterinariaViewModel) {
         registroAbierto?.let { tipo ->
             RegistroDialog(
                 tipo = tipo,
+                registroViewModel = registroViewModel,
                 onDismiss = { registroAbierto = null },
                 onGuardar = { principal, secundario ->
                     when (tipo) {
-                        RegistroTipo.CLIENTE -> viewModel.registrarCliente(principal)
-                        RegistroTipo.MASCOTA -> viewModel.registrarMascota(principal, secundario)
-                        RegistroTipo.PEDIDO -> viewModel.registrarPedido(principal)
-                        RegistroTipo.CONSULTA -> viewModel.registrarConsulta(principal)
+                        RegistroTipo.CLIENTE -> registroViewModel.registrarCliente(principal)
+                        RegistroTipo.MASCOTA -> registroViewModel.registrarMascota(principal, secundario)
+                        RegistroTipo.PEDIDO -> registroViewModel.registrarPedido(principal)
+                        RegistroTipo.CONSULTA -> registroViewModel.registrarConsulta(principal)
                     }
                     registroAbierto = null
                 }
@@ -545,7 +554,7 @@ private fun RecordCard(icono: String, titulo: String, detalle: String, trailing:
 }
 
 @Composable
-private fun RegistroDialog(tipo: RegistroTipo, onDismiss: () -> Unit, onGuardar: (String, String) -> Unit) {
+private fun RegistroDialog(tipo: RegistroTipo, registroViewModel: RegistroViewModel, onDismiss: () -> Unit, onGuardar: (String, String) -> Unit) {
     var principal by remember(tipo) { mutableStateOf("") }
     var secundario by remember(tipo) { mutableStateOf(if (tipo == RegistroTipo.MASCOTA) "Perro" else "") }
     val necesitaEspecie = tipo == RegistroTipo.MASCOTA
@@ -556,11 +565,11 @@ private fun RegistroDialog(tipo: RegistroTipo, onDismiss: () -> Unit, onGuardar:
         RegistroTipo.CONSULTA -> "El motivo de consulta"
     }
     val errorPrincipal = if (tipo == RegistroTipo.CLIENTE || tipo == RegistroTipo.MASCOTA) {
-        validarNombre(principal, etiquetaPrincipal)
+        registroViewModel.validarNombre(principal, etiquetaPrincipal)
     } else {
-        validarDescripcion(principal, etiquetaPrincipal)
+        registroViewModel.validarDescripcion(principal, etiquetaPrincipal)
     }
-    val errorEspecie = if (necesitaEspecie) validarNombre(secundario, "La especie") else null
+    val errorEspecie = if (necesitaEspecie) registroViewModel.validarNombre(secundario, "La especie") else null
     val puedeGuardar = errorPrincipal == null && (!necesitaEspecie || errorEspecie == null)
     val ayudaPrincipal = if (tipo == RegistroTipo.CLIENTE || tipo == RegistroTipo.MASCOTA) {
         "Obligatorio; mínimo 2 letras por palabra, máximo 60 caracteres."

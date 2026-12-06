@@ -17,7 +17,7 @@ android {
 }
 
 dependencies {
-    implementation(project(":data"))
+    implementation(project(":domain"))
     implementation(project(":utils"))
     implementation(platform("androidx.compose:compose-bom:2025.11.00"))
     implementation("androidx.compose.runtime:runtime-livedata")

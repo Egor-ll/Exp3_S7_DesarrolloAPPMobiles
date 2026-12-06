@@ -24,6 +24,8 @@ android {
 
 dependencies {
     implementation(project(":ui"))
+    implementation(project(":data"))
+    implementation(project(":domain"))
     implementation("androidx.activity:activity-compose:1.12.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
     implementation(platform("androidx.compose:compose-bom:2025.11.00"))
